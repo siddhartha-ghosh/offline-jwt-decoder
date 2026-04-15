@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Offline JWT Decoder</title>
+  <style>
+    /* ── Reset ───────────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Page layout ─────────────────────────────────────────────────────── */
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #1a1a2e;
+      color: #e0e0e0;
+      min-height: 100vh;
+      padding: 2rem 1.5rem;
+    }
+
+    header { text-align: center; margin-bottom: 2rem; }
+    header h1 { font-size: 1.8rem; font-weight: 700; color: #fff; letter-spacing: 1px; }
+    header p  { color: #888; font-size: 0.85rem; margin-top: 0.3rem; }
+
+    /* Shared card style used by output boxes and the verify section */
+    .card {
+      background: #16213e;
+      border: 1px solid #2a2a4a;
+      border-radius: 8px;
+      padding: 1rem;
+    }
+
+    /* ── Form labels ─────────────────────────────────────────────────────── */
+    label {
+      display: block;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #888;
+      margin-bottom: 0.4rem;
+    }
+
+    /* ── JWT input textarea ──────────────────────────────────────────────── */
+    .input-section { max-width: 900px; margin: 0 auto 1.5rem; }
+
+    #jwtInput {
+      width: 100%;
+      height: 110px;
+      background: #16213e;
+      border: 1px solid #2a2a4a;
+      border-radius: 8px;
+      color: #e0e0e0;
+      font-family: 'Courier New', monospace;
+      font-size: 0.9rem;
+      padding: 0.75rem 1rem;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    #jwtInput:focus { border-color: #4f8ef7; }
+
+    /* ── Colour-coded token preview (shown below the textarea) ───────────── */
+    /* Each JWT part gets its own colour matching its output box title */
+    #jwtColored {
+      font-family: 'Courier New', monospace;
+      font-size: 0.85rem;
+      word-break: break-all;
+      margin-top: 0.5rem;
+      min-height: 1.2rem;
+    }
+    .part-header  { color: #fb8c00; }
+    .part-payload { color: #9c27b0; }
+    .part-sig     { color: #00bcd4; }
+    .part-dot     { color: #555; }
+
+    .error-msg { color: #ef5350; font-size: 0.82rem; margin-top: 0.4rem; min-height: 1.1rem; }
+
+    /* ── Three-column output grid (Header | Payload | Signature) ─────────── */
+    .output {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+      max-width: 900px;
+      margin: 0 auto 1.5rem;
+    }
+    /* Stack columns on narrow screens */
+    @media (max-width: 700px) { .output { grid-template-columns: 1fr; } }
+
+    .box { overflow: hidden; }
+
+    .box-title {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      font-weight: 700;
+      padding-bottom: 0.6rem;
+      margin-bottom: 0.6rem;
+      border-bottom: 1px solid #2a2a4a;
+    }
+    /* Title colours mirror the token preview colours */
+    .box-title.header-title  { color: #fb8c00; }
+    .box-title.payload-title { color: #9c27b0; }
+    .box-title.sig-title     { color: #00bcd4; }
+
+    pre {
+      font-family: 'Courier New', monospace;
+      font-size: 0.82rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: #cfd8dc;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    /* ── JSON syntax-highlight colours ──────────────────────────────────── */
+    .claim-key  { color: #80cbc4; }
+    .claim-str  { color: #a5d6a7; }
+    .claim-num  { color: #ffcc80; }
+    .claim-bool { color: #ef9a9a; }
+    .claim-null { color: #b0bec5; }
+
+    /* ── Expiry badges (shown next to the Payload title) ─────────────────── */
+    .expired-badge,
+    .valid-badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      padding: 0.1rem 0.5rem;
+      border-radius: 4px;
+      margin-left: 0.5rem;
+      vertical-align: middle;
+    }
+    .expired-badge { background: #b71c1c; color: #fff; }
+    .valid-badge   { background: #1b5e20; color: #a5d6a7; }
+
+    /* ── Signature verification section ─────────────────────────────────── */
+    .verify-section { max-width: 900px; margin: 0 auto; }
+    .verify-section label { margin-bottom: 0.4rem; }
+
+    .verify-row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+
+    #secretInput {
+      flex: 1;
+      min-width: 200px;
+      background: #1a1a2e;
+      border: 1px solid #2a2a4a;
+      border-radius: 6px;
+      color: #e0e0e0;
+      font-family: 'Courier New', monospace;
+      font-size: 0.88rem;
+      padding: 0.5rem 0.75rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    #secretInput:focus { border-color: #4f8ef7; }
+
+    #verifyResult {
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 0.35rem 0.9rem;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .verify-valid   { background: #1b5e20; color: #a5d6a7; }
+    .verify-invalid { background: #b71c1c; color: #ffcdd2; }
+    .verify-idle    { background: #263238; color: #78909c; }
+
+    /* ── Custom scrollbar ────────────────────────────────────────────────── */
+    ::-webkit-scrollbar       { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #2a2a4a; border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<!-- ── Page header ──────────────────────────────────────────────────────── -->
+<header>
+  <h1>⚡ Offline JWT Decoder</h1>
+  <p>Paste a token — decoded instantly, never leaves your browser.</p>
+</header>
+
+<!-- ── JWT input ────────────────────────────────────────────────────────── -->
+<div class="input-section">
+  <label for="jwtInput">JSON Web Token</label>
+  <textarea id="jwtInput" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." spellcheck="false"></textarea>
+  <div id="jwtColored"></div>  <!-- colour-coded token preview -->
+  <div id="errorMsg" class="error-msg"></div>
+</div>
+
+<!-- ── Decoded output: Header | Payload | Signature ─────────────────────── -->
+<div class="output">
+  <div class="box card">
+    <div class="box-title header-title">Header</div>
+    <pre id="headerOutput"></pre>
+  </div>
+  <div class="box card">
+    <div class="box-title payload-title">Payload <span id="expiryBadge"></span></div>
+    <pre id="payloadOutput"></pre>
+  </div>
+  <div class="box card">
+    <div class="box-title sig-title">Signature</div>
+    <pre id="sigOutput"></pre>
+  </div>
+</div>
+
+<!-- ── Signature verification ───────────────────────────────────────────── -->
+<div class="verify-section card">
+  <label>Signature Verification (HMAC-SHA256 / HS256)</label>
+  <div class="verify-row">
+    <input id="secretInput" type="text" placeholder="Enter secret to verify signature..." spellcheck="false">
+    <span id="verifyResult" class="verify-idle">—</span>
+  </div>
+</div>
+
+<script>
+  // ── Utilities ─────────────────────────────────────────────────────────────
+
+  const $ = id => document.getElementById(id);
+
+  // Decode a Base64URL-encoded string to a UTF-8 string.
+  // Base64URL uses '-' and '_' instead of '+' and '/', and omits '=' padding.
+  function b64urlDecode(s) {
+    s = s.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';   // restore padding so atob() accepts it
+    try {
+      return decodeURIComponent(
+        atob(s).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
+      );
+    } catch { return null; }
+  }
+
+  // Wrap JSON value tokens in <span> tags for colour-coding.
+  // The regex matches: quoted strings (keys end with ':'), booleans, nulls, numbers.
+  function syntaxHighlight(json) {
+    return json.replace(
+      /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(?:\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g,
+      match => {
+        if (/^"/.test(match))        return `<span class="${/:$/.test(match) ? 'claim-key' : 'claim-str'}">${match}</span>`;
+        if (/true|false/.test(match)) return `<span class="claim-bool">${match}</span>`;
+        if (/null/.test(match))       return `<span class="claim-null">${match}</span>`;
+        return `<span class="claim-num">${match}</span>`;
+      }
+    );
+  }
+
+
+  // ── Crypto ────────────────────────────────────────────────────────────────
+
+  // Compute HMAC-SHA256 over `data` using `secret`, returned as Base64URL.
+  // Uses the browser's built-in Web Crypto API — no network calls, no libraries.
+  async function hmacSHA256(secret, data) {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      'raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+    );
+    const sig = await crypto.subtle.sign('HMAC', key, enc.encode(data));
+    return btoa(String.fromCharCode(...new Uint8Array(sig)))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+
+  // ── State ─────────────────────────────────────────────────────────────────
+
+  // Holds the three JWT parts [header, payload, signature] of the last valid token.
+  // Shared between update() and verify() so verify() can re-use them on secret change.
+  let currentParts = null;
+
+
+  // ── Rendering helpers ─────────────────────────────────────────────────────
+
+  function clearOutputs() {
+    ['headerOutput', 'payloadOutput', 'sigOutput', 'jwtColored', 'expiryBadge']
+      .forEach(id => { $(id).innerHTML = ''; });
+    $('errorMsg').textContent = '';
+    $('verifyResult').textContent = '—';
+    $('verifyResult').className = 'verify-idle';
+    currentParts = null;
+  }
+
+  function renderColoredToken(parts) {
+    $('jwtColored').innerHTML =
+      `<span class="part-header">${parts[0]}</span><span class="part-dot">.</span>` +
+      `<span class="part-payload">${parts[1]}</span><span class="part-dot">.</span>` +
+      `<span class="part-sig">${parts[2]}</span>`;
+  }
+
+  function renderExpiryBadge(payloadObj) {
+    if (payloadObj.exp === undefined) return;
+    const expired = Date.now() / 1000 > payloadObj.exp;
+    $('expiryBadge').innerHTML = expired
+      ? '<span class="expired-badge">EXPIRED</span>'
+      : '<span class="valid-badge">VALID</span>';
+  }
+
+
+  // ── Core logic ────────────────────────────────────────────────────────────
+
+  // Called on every keystroke in the JWT textarea.
+  async function update() {
+    clearOutputs();
+
+    const jwt = $('jwtInput').value.trim();
+    if (!jwt) return;
+
+    const parts = jwt.split('.');
+    if (parts.length !== 3) {
+      $('errorMsg').textContent = 'Invalid JWT — expected 3 dot-separated parts.';
+      return;
+    }
+
+    renderColoredToken(parts);
+
+    const rawHeader  = b64urlDecode(parts[0]);
+    const rawPayload = b64urlDecode(parts[1]);
+    if (!rawHeader || !rawPayload) {
+      $('errorMsg').textContent = 'Failed to decode JWT parts.';
+      return;
+    }
+
+    // Header
+    try {
+      $('headerOutput').innerHTML = syntaxHighlight(JSON.stringify(JSON.parse(rawHeader), null, 2));
+    } catch {
+      $('headerOutput').textContent = rawHeader;
+    }
+
+    // Payload + expiry badge
+    try {
+      const payloadObj = JSON.parse(rawPayload);
+      $('payloadOutput').innerHTML = syntaxHighlight(JSON.stringify(payloadObj, null, 2));
+      renderExpiryBadge(payloadObj);
+    } catch {
+      $('payloadOutput').textContent = rawPayload;
+    }
+
+    // Signature (raw Base64URL — cannot be decoded without the secret)
+    $('sigOutput').textContent = parts[2];
+    currentParts = parts;
+
+    // Re-run signature check if the user already typed a secret
+    const secret = $('secretInput').value;
+    if (secret) await verify(secret, parts);
+  }
+
+  // Called on every keystroke in the secret input, and after update() if a secret exists.
+  async function verify(secret, parts) {
+    parts = parts || currentParts;
+    if (!parts) return;
+    const expected = await hmacSHA256(secret, parts[0] + '.' + parts[1]);
+    const match = expected === parts[2];
+    $('verifyResult').textContent = match ? '✓ Signature Valid' : '✗ Invalid Signature';
+    $('verifyResult').className   = match ? 'verify-valid'      : 'verify-invalid';
+  }
+
+
+  // ── Event wiring ──────────────────────────────────────────────────────────
+
+  $('jwtInput').addEventListener('input', update);
+  $('secretInput').addEventListener('input', () => verify($('secretInput').value));
+</script>
+</body>
+</html>
